@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Animal Ludo AI — Python FastAPI Live App</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top left, #0f172a, #1e293b 55%, #0f172a);
+      color: #f8fafc;
+      min-height: 100vh;
+    }
+    .dice-rolling { animation: diceShake 0.35s ease-in-out infinite; }
+    @keyframes diceShake {
+      0% { transform: rotate(0deg) scale(1); }
+      25% { transform: rotate(-12deg) scale(1.08); }
+      50% { transform: rotate(12deg) scale(0.96); }
+      75% { transform: rotate(-8deg) scale(1.06); }
+      100% { transform: rotate(0deg) scale(1); }
+    }
+    .board-wrap { aspect-ratio: 1 / 1; width: 100%; max-width: 600px; }
+    canvas#ludoCanvas { width: 100%; height: 100%; display: block; border-radius: 1rem; cursor: pointer; touch-action: manipulation; }
+    .custom-scroll::-webkit-scrollbar { width: 6px; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: rgba(148,163,184,0.35); border-radius: 9999px; }
+  </style>
+</head>
+<body class="antialiased">
+  <div class="max-w-6xl mx-auto px-3 sm:px-6 py-4 sm:py-6">
+    <header class="flex flex-wrap items-center justify-between gap-3 mb-4 sm:mb-6">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 via-rose-500 to-indigo-600 flex items-center justify-center text-xl shadow-lg">🦁</div>
+        <div>
+          <h1 class="text-lg sm:text-2xl font-extrabold tracking-tight text-white">Animal Ludo AI <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 ml-1">FastAPI</span></h1>
+          <p class="text-xs sm:text-sm text-slate-400">Python FastAPI Backend • Red 🦁 • Green 🐸 • Yellow 🐯 • Blue 🦈</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <select id="modeSelect" class="bg-slate-800/90 border border-slate-700 text-slate-100 text-xs sm:text-sm rounded-lg px-2.5 py-2">
+          <option value="1p">1 Human vs 3 AI</option>
+          <option value="2p">2 Humans vs 2 AI</option>
+          <option value="ai_demo">AI vs AI Demo</option>
+        </select>
+        <select id="diffSelect" class="bg-slate-800/90 border border-slate-700 text-slate-100 text-xs sm:text-sm rounded-lg px-2.5 py-2">
+          <option value="hard">AI: Hard (Tactical)</option>
+          <option value="medium">AI: Medium (Greedy)</option>
+          <option value="easy">AI: Easy (Random)</option>
+        </select>
+        <a href="/docs" target="_blank" class="bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-indigo-300 text-xs sm:text-sm rounded-lg px-3 py-2 font-medium transition">API Docs</a>
+        <button id="newGameBtn" type="button" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm rounded-lg px-3.5 py-2 font-semibold shadow transition">↻ New Game</button>
+      </div>
+    </header>
+
+    <main class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <section class="lg:col-span-7 flex flex-col items-center">
+        <div class="board-wrap relative bg-slate-900/70 p-2 rounded-2xl border border-slate-700/80 shadow-2xl">
+          <canvas id="ludoCanvas"></canvas>
+          <div id="winnerOverlay" class="hidden absolute inset-0 bg-slate-950/85 backdrop-blur-sm rounded-2xl flex flex-col items-center justify-center p-6 text-center z-20">
+            <div id="winnerEmoji" class="text-6xl mb-3">🏆</div>
+            <h2 id="winnerTitle" class="text-2xl sm:text-3xl font-extrabold text-white mb-2">Winner!</h2>
+            <p class="text-sm text-slate-300 mb-5">All 4 animal tokens reached Home safely.</p>
+            <button id="playAgainBtn" type="button" class="bg-indigo-600 hover:bg-indigo-500 text-white font-bold px-6 py-3 rounded-xl shadow-lg transition">Play Again</button>
+          </div>
+        </div>
+      </section>
+
+      <aside class="lg:col-span-5 flex flex-col gap-4">
+        <div class="bg-slate-800/75 border border-slate-700/80 rounded-2xl p-4 shadow-xl">
+          <div class="flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <div id="turnBadge" class="w-12 h-12 rounded-xl flex items-center justify-center text-2xl bg-red-500/20 border-2 border-red-500">🦁</div>
+              <div>
+                <div class="text-xs uppercase tracking-wider text-slate-400 font-semibold">Current Turn</div>
+                <div id="turnLabel" class="text-base sm:text-lg font-bold text-white">Red Lion</div>
+                <div id="statusText" class="text-xs text-amber-300 font-medium mt-0.5">Connecting to FastAPI...</div>
+              </div>
+            </div>
+            <button id="rollBtn" type="button" class="flex flex-col items-center justify-center w-20 h-20 rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 hover:from-indigo-400 hover:to-violet-500 text-white shadow-lg border border-indigo-300/30 disabled:opacity-50">
+              <span id="diceFace" class="text-3xl leading-none">🎲</span>
+              <span id="diceHint" class="text-[11px] font-bold mt-1 uppercase">Roll</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5" id="teamCards"></div>
+
+        <div class="bg-slate-800/75 border border-slate-700/80 rounded-2xl p-4 shadow-xl">
+          <div class="flex items-center justify-between mb-2">
+            <h2 class="text-sm font-bold text-indigo-300">🤖 Python AI Decision Engine</h2>
+            <span id="turnCounter" class="text-xs text-slate-400 font-mono">Turn 0</span>
+          </div>
+          <div id="aiReasonBox" class="text-xs text-slate-200 bg-slate-900/70 border border-slate-700/60 rounded-xl p-3 min-h-[68px] leading-relaxed">
+            Every AI turn calls <code class="text-indigo-300">POST /api/game/{id}/ai-step</code> on the Python FastAPI server.
+          </div>
+        </div>
+
+        <div class="bg-slate-800/75 border border-slate-700/80 rounded-2xl p-4 shadow-xl">
+          <h2 class="text-sm font-bold text-slate-200 mb-2">📜 Match Feed</h2>
+          <ul id="logList" class="custom-scroll space-y-1.5 max-h-40 overflow-y-auto text-xs text-slate-300 pr-1"></ul>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script>
+    (() => {
+      const COLORS = ['red', 'green', 'yellow', 'blue'];
+      const TEAMS = {
+        red:    { name: 'Red Lion',     emoji: '🦁', hex: '#ef4444', dark: '#991b1b', light: '#fee2e2', soft: 'rgba(239,68,68,0.22)' },
+        green:  { name: 'Green Frog',   emoji: '🐸', hex: '#22c55e', dark: '#166534', light: '#dcfce7', soft: 'rgba(34,197,94,0.22)' },
+        yellow: { name: 'Yellow Tiger', emoji: '🐯', hex: '#eab308', dark: '#854d0e', light: '#fef9c3', soft: 'rgba(234,179,8,0.22)' },
+        blue:   { name: 'Blue Shark',   emoji: '🦈', hex: '#3b82f6', dark: '#1e40af', light: '#dbeafe', soft: 'rgba(59,130,246,0.22)' }
+      };
+      const START_OFFSETS = { red: 0, green: 13, yellow: 26, blue: 39 };
+      const SAFE_INDICES = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
+      const DICE_FACES = ['🎲', '⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
+
+      const MAIN_TRACK = [
+        [6,1],[6,2],[6,3],[6,4],[6,5],[5,6],[4,6],[3,6],[2,6],[1,6],[0,6],[0,7],
+        [0,8],[1,8],[2,8],[3,8],[4,8],[5,8],[6,9],[6,10],[6,11],[6,12],[6,13],[6,14],[7,14],
+        [8,14],[8,13],[8,12],[8,11],[8,10],[8,9],[9,8],[10,8],[11,8],[12,8],[13,8],[14,8],[14,7],
+        [14,6],[13,6],[12,6],[11,6],[10,6],[9,6],[8,5],[8,4],[8,3],[8,2],[8,1],[8,0],[7,0],[6,0]
+      ];
+      const HOME_PATHS = {
+        red:    [[7,1],[7,2],[7,3],[7,4],[7,5],[7,6.35]],
+        green:  [[1,7],[2,7],[3,7],[4,7],[5,7],[6.35,7]],
+        yellow: [[7,13],[7,12],[7,11],[7,10],[7,9],[7,7.65]],
+        blue:   [[13,7],[12,7],[11,7],[10,7],[9,7],[7.65,7]]
+      };
+      const YARD_SPOTS = {
+        red:    [[1.8,1.8],[1.8,3.6],[3.6,1.8],[3.6,3.6]],
+        green:  [[1.8,10.4],[1.8,12.2],[3.6,10.4],[3.6,12.2]],
+        yellow: [[10.4,10.4],[10.4,12.2],[12.2,10.4],[12.2,12.2]],
+        blue:   [[10.4,1.8],[10.4,3.6],[12.2,1.8],[12.2,3.6]]
+      };
+
+      let gameState = null;
+      let busy = false;
+      let aiTimer = null;
+      let pulsePhase = 0;
+      let renderedTokens = [];
+
+      const canvas = document.getElementById('ludoCanvas');
+      const ctx = canvas.getContext('2d');
+      const modeSelect = document.getElementById('modeSelect');
+      const diffSelect = document.getElementById('diffSelect');
+      const newGameBtn = document.getElementById('newGameBtn');
+      const playAgainBtn = document.getElementById('playAgainBtn');
+      const rollBtn = document.getElementById('rollBtn');
+      const diceFace = document.getElementById('diceFace');
+      const diceHint = document.getElementById('diceHint');
+      const turnBadge = document.getElementById('turnBadge');
+      const turnLabel = document.getElementById('turnLabel');
+      const statusText = document.getElementById('statusText');
+      const teamCards = document.getElementById('teamCards');
+      const aiReasonBox = document.getElementById('aiReasonBox');
+      const turnCounter = document.getElementById('turnCounter');
+      const logList = document.getElementById('logList');
+      const winnerOverlay = document.getElementById('winnerOverlay');
+      const winnerEmoji = document.getElementById('winnerEmoji');
+      const winnerTitle = document.getElementById('winnerTitle');
+
+      async function api(path, method = 'GET', body = null) {
+        const opts = { method, headers: { 'Content-Type': 'application/json' } };
+        if (body) opts.body = JSON.stringify(body);
+        const res = await fetch(path, opts);
+        if (!res.ok) throw new Error(await res.text());
+        return res.json();
+      }
+
+      async function startNewGame() {
+        if (aiTimer) clearTimeout(aiTimer);
+        busy = true;
+        winnerOverlay.classList.add('hidden');
+        try {
+          gameState = await api('/api/game/new', 'POST', {
+            mode: modeSelect.value,
+            ai_difficulty: diffSelect.value
+          });
+          aiReasonBox.innerHTML = 'Connected to Python FastAPI backend. Waiting for AI turn...';
+          updateUI();
+          scheduleAI();
+        } catch (err) {
+          statusText.textContent = 'API Error: Run uvicorn main:app';
+        } finally {
+          busy = false;
+        }
+      }
+
+      async function handleRoll() {
+        if (!gameState || busy || gameState.phase !== 'roll' || gameState.winner) return;
+        if (gameState.current_player_type !== 'human') return;
+        busy = true;
+        rollBtn.classList.add('dice-rolling');
+        try {
+          const data = await api(`/api/game/${gameState.game_id}/roll`, 'POST');
+          gameState = data.state;
+          updateUI();
+          scheduleAI();
+        } finally {
+          rollBtn.classList.remove('dice-rolling');
+          busy = false;
+        }
+      }
+
+      async function handleHumanMove(tid) {
+        if (!gameState || busy || gameState.phase !== 'move' || gameState.winner) return;
+        busy = true;
+        try {
+          const data = await api(`/api/game/${gameState.game_id}/move`, 'POST', { token_id: tid });
+          gameState = data.state;
+          checkWinner();
+          updateUI();
+          scheduleAI();
+        } finally {
+          busy = false;
+        }
+      }
+
+      function scheduleAI() {
+        if (aiTimer) clearTimeout(aiTimer);
+        if (!gameState || gameState.winner) return;
+        if (gameState.current_player_type === 'ai') {
+          aiTimer = setTimeout(async () => {
+            if (!gameState || gameState.winner) return;
+            try {
+              const data = await api(`/api/game/${gameState.game_id}/ai-step`, 'POST');
+              gameState = data.state;
+              if (data.ai_decision) {
+                const c = data.acting_color;
+                const d = data.ai_decision;
+                aiReasonBox.innerHTML = `
+                  <div class="flex items-center justify-between mb-1">
+                    <span class="font-bold text-white">${TEAMS[c].emoji} ${TEAMS[c].name} AI → Token #${d.token_id + 1}</span>
+                    <span class="px-2 py-0.5 rounded-full bg-indigo-500/30 text-indigo-200 font-mono text-[11px]">Score ${d.score}</span>
+                  </div>
+                  <div class="text-slate-300">${d.reason}</div>
+                `;
+              }
+              checkWinner();
+              updateUI();
+              scheduleAI();
+            } catch (e) {
+              statusText.textContent = 'AI step failed — check server logs.';
+            }
+          }, modeSelect.value === 'ai_demo' ? 450 : 650);
+        }
+      }
+
+      function checkWinner() {
+        if (gameState && gameState.winner) {
+          const t = TEAMS[gameState.winner];
+          winnerEmoji.textContent = t.emoji;
+          winnerTitle.textContent = `${t.name} Wins!`;
+          winnerOverlay.classList.remove('hidden');
+          if (typeof confetti === 'function') confetti({ particleCount: 120, spread: 75, origin: { y: 0.6 } });
+        }
+      }
+
+      function updateUI() {
+        if (!gameState) return;
+        const color = gameState.current_color;
+        const t = TEAMS[color];
+        const isHuman = gameState.current_player_type === 'human';
+
+        turnBadge.textContent = t.emoji;
+        turnBadge.style.borderColor = t.hex;
+        turnBadge.style.background = t.soft;
+        turnLabel.textContent = `${t.name} (${isHuman ? 'Human' : 'AI'})`;
+        turnCounter.textContent = `Turn ${gameState.turn_count}`;
+        diceFace.textContent = gameState.dice_value ? DICE_FACES[gameState.dice_value] : '🎲';
+        diceHint.textContent = gameState.dice_value ? `Rolled ${gameState.dice_value}` : 'Roll';
+        rollBtn.disabled = !isHuman || gameState.phase !== 'roll' || !!gameState.winner;
+
+        if (gameState.winner) statusText.textContent = `🏆 ${TEAMS[gameState.winner].name} won!`;
+        else if (!isHuman) statusText.textContent = `${t.name} AI is thinking...`;
+        else if (gameState.phase === 'roll') statusText.textContent = 'Your turn! Click Roll Dice.';
+        else statusText.textContent = `Rolled ${gameState.dice_value}! Click a glowing ${t.emoji} token.`;
+
+        teamCards.innerHTML = COLORS.map(c => {
+          const team = TEAMS[c];
+          const homeCount = gameState.tokens[c].filter(p => p === 56).length;
+          const active = c === color && !gameState.winner;
+          const role = gameState.player_types[c] === 'human' ? 'Human' : 'AI';
+          return `
+            <div class="rounded-xl p-2.5 border ${active ? 'bg-slate-800 border-white/60 shadow-lg' : 'bg-slate-800/50 border-slate-700/70'}">
+              <div class="flex items-center justify-between mb-1">
+                <span class="text-sm font-bold flex items-center gap-1.5"><span>${team.emoji}</span><span style="color:${team.hex}">${team.name.split(' ')[0]}</span></span>
+                <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-900/80 text-slate-300 font-semibold">${role}</span>
+              </div>
+              <div class="flex items-center gap-1">
+                ${[0,1,2,3].map(i => `<span class="h-1.5 flex-1 rounded-full" style="background:${i < homeCount ? team.hex : 'rgba(148,163,184,0.22)'}"></span>`).join('')}
+                <span class="text-[11px] font-mono text-slate-300 ml-1">${homeCount}/4</span>
+              </div>
+            </div>`;
+        }).join('');
+
+        logList.innerHTML = gameState.history.map(item => `
+          <li class="flex items-start gap-2 bg-slate-900/45 rounded-lg px-2.5 py-1.5 border border-slate-700/40">
+            <span class="w-2 h-2 rounded-full mt-1.5 shrink-0" style="background:${TEAMS[item.color].hex}"></span>
+            <span>${item.message}</span>
+          </li>`).join('');
+      }
+
+      function resizeCanvas() {
+        const rect = canvas.parentElement.getBoundingClientRect();
+        const size = Math.max(260, Math.floor(rect.width - 16));
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = size * dpr;
+        canvas.height = size * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function drawStar(cx, cy, r, fill) {
+        ctx.save(); ctx.beginPath();
+        for (let i = 0; i < 5; i++) {
+          const a = (i * 4 * Math.PI) / 5 - Math.PI / 2;
+          const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
+          i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+        }
+        ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); ctx.restore();
+      }
+
+      function getTokenCell(col, tid, prog) {
+        if (prog === -1) return YARD_SPOTS[col][tid];
+        if (prog <= 50) return MAIN_TRACK[(START_OFFSETS[col] + prog) % 52];
+        return HOME_PATHS[col][prog - 51];
+      }
+
+      function drawBoard() {
+        const dpr = window.devicePixelRatio || 1;
+        const W = canvas.width / dpr;
+        const cell = W / 15;
+        ctx.fillStyle = '#f8fafc'; ctx.fillRect(0, 0, W, W);
+
+        [{ color: 'red', x: 0, y: 0 }, { color: 'green', x: 9, y: 0 }, { color: 'yellow', x: 9, y: 9 }, { color: 'blue', x: 0, y: 9 }].forEach(y => {
+          const t = TEAMS[y.color];
+          ctx.fillStyle = t.hex; ctx.fillRect(y.x * cell, y.y * cell, 6 * cell, 6 * cell);
+          const pad = cell * 0.72;
+          ctx.fillStyle = '#ffffff'; ctx.beginPath();
+          ctx.roundRect(y.x * cell + pad, y.y * cell + pad, 6 * cell - pad * 2, 6 * cell - pad * 2, cell * 0.45); ctx.fill();
+          YARD_SPOTS[y.color].forEach(([r, c]) => {
+            ctx.beginPath(); ctx.arc((c + 0.5) * cell, (r + 0.5) * cell, cell * 0.48, 0, Math.PI * 2);
+            ctx.fillStyle = t.light; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = t.hex; ctx.stroke();
+          });
+        });
+
+        MAIN_TRACK.forEach(([r, c], idx) => {
+          let fill = '#ffffff';
+          if (idx === 0) fill = TEAMS.red.hex; else if (idx === 13) fill = TEAMS.green.hex;
+          else if (idx === 26) fill = TEAMS.yellow.hex; else if (idx === 39) fill = TEAMS.blue.hex;
+          else if (SAFE_INDICES.has(idx)) fill = '#f1f5f9';
+          ctx.fillStyle = fill; ctx.fillRect(c * cell, r * cell, cell, cell);
+          ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 1; ctx.strokeRect(c * cell, r * cell, cell, cell);
+          if (SAFE_INDICES.has(idx)) drawStar((c + 0.5) * cell, (r + 0.5) * cell, cell * 0.3, idx % 13 === 0 ? '#ffffff' : '#94a3b8');
+        });
+
+        COLORS.forEach(col => {
+          for (let i = 0; i < 5; i++) {
+            const [r, c] = HOME_PATHS[col][i];
+            ctx.fillStyle = TEAMS[col].hex; ctx.fillRect(c * cell, r * cell, cell, cell);
+            ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.strokeRect(c * cell, r * cell, cell, cell);
+          }
+        });
+
+        const cx = 7.5 * cell, cy = 7.5 * cell;
+        [
+          { col: 'red', p1: [6*cell, 6*cell], p2: [6*cell, 9*cell] },
+          { col: 'green', p1: [6*cell, 6*cell], p2: [9*cell, 6*cell] },
+          { col: 'yellow', p1: [9*cell, 6*cell], p2: [9*cell, 9*cell] },
+          { col: 'blue', p1: [6*cell, 9*cell], p2: [9*cell, 9*cell] }
+        ].forEach(tr => {
+          ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(tr.p1[0], tr.p1[1]); ctx.lineTo(tr.p2[0], tr.p2[1]);
+          ctx.closePath(); ctx.fillStyle = TEAMS[tr.col].hex; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.stroke();
+        });
+
+        ctx.beginPath(); ctx.arc(cx, cy, cell * 0.55, 0, Math.PI * 2); ctx.fillStyle = '#0f172a'; ctx.fill();
+        ctx.font = `${cell * 0.62}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('👑', cx, cy + 1);
+
+        const buckets = new Map();
+        COLORS.forEach(col => {
+          gameState.tokens[col].forEach((prog, tid) => {
+            const [r, c] = getTokenCell(col, tid, prog);
+            const key = `${r.toFixed(2)},${c.toFixed(2)}`;
+            if (!buckets.has(key)) buckets.set(key, []);
+            buckets.get(key).push({ col, tid, r, c });
+          });
+        });
+
+        renderedTokens = [];
+        const isHumanMove = gameState.phase === 'move' && gameState.current_player_type === 'human';
+        buckets.forEach(list => {
+          list.forEach((tok, idx) => {
+            const t = TEAMS[tok.col];
+            const movable = isHumanMove && tok.col === gameState.current_color && gameState.valid_moves.includes(tok.tid);
+            const ox = list.length > 1 ? Math.cos((idx / list.length) * Math.PI * 2) * cell * 0.22 : 0;
+            const oy = list.length > 1 ? Math.sin((idx / list.length) * Math.PI * 2) * cell * 0.22 : 0;
+            const px = (tok.c + 0.5) * cell + ox, py = (tok.r + 0.5) * cell + oy;
+            const rad = list.length > 1 ? cell * 0.34 : cell * 0.42;
+
+            if (movable) {
+              const pulse = 1 + Math.sin(pulsePhase) * 0.18;
+              ctx.beginPath(); ctx.arc(px, py, rad * 1.28 * pulse, 0, Math.PI * 2);
+              ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = '#0f172a'; ctx.stroke();
+            }
+            ctx.beginPath(); ctx.arc(px, py, rad, 0, Math.PI * 2); ctx.fillStyle = t.dark; ctx.fill();
+            ctx.beginPath(); ctx.arc(px, py, rad * 0.82, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill();
+            ctx.lineWidth = 2; ctx.strokeStyle = t.hex; ctx.stroke();
+            ctx.font = `${Math.round(rad * 1.28)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+            ctx.fillText(t.emoji, px, py + 1);
+            renderedTokens.push({ tid: tok.tid, px, py, r: rad * 1.25, movable });
+          });
+        });
+      }
+
+      function loop() {
+        pulsePhase += 0.12;
+        if (gameState) drawBoard();
+        requestAnimationFrame(loop);
+      }
+
+      canvas.addEventListener('click', (ev) => {
+        const rect = canvas.getBoundingClientRect();
+        const x = ev.clientX - rect.left, y = ev.clientY - rect.top;
+        for (let i = renderedTokens.length - 1; i >= 0; i--) {
+          const tok = renderedTokens[i];
+          if (tok.movable && Math.hypot(x - tok.px, y - tok.py) <= tok.r) {
+            handleHumanMove(tok.tid);
+            return;
+          }
+        }
+      });
+
+      rollBtn.addEventListener('click', handleRoll);
+      newGameBtn.addEventListener('click', startNewGame);
+      playAgainBtn.addEventListener('click', startNewGame);
+      modeSelect.addEventListener('change', startNewGame);
+      diffSelect.addEventListener('change', startNewGame);
+      window.addEventListener('resize', resizeCanvas);
+
+      window.onload = () => {
+        resizeCanvas();
+        startNewGame();
+        loop();
+      };
+    })();
+  </script>
+</body>
+</html>
